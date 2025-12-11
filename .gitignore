@@ -1,0 +1,44 @@
+# ==========================================================
+# 1. ENTORNO VIRTUAL Y CACHÉ DE PYTHON (uv/venv)
+# ==========================================================
+# Directorio creado por 'uv venv' o venv estándar
+.venv/
+# Compilados de Python
+__pycache__/
+*.pyc
+# Logs y caché de compilación
+.ipynb_checkpoints
+.pytest_cache
+
+# ==========================================================
+# 2. SALIDAS DEL MODELO Y PESOS BINARIOS (Hugging Face / PyTorch)
+# ==========================================================
+# Directorio de salida del modelo entrenado (Contiene los pesos grandes)
+model_output/
+# Logs de entrenamiento (Generados por el Trainer)
+logs/
+runs/
+
+# ==========================================================
+# 3. DATOS PROCESADOS Y TEMPORALES
+# ==========================================================
+data/
+# Dataset real (si es grande o sensible)
+data/real_dataset.csv
+# Archivos de datos procesados que pueden reconstruirse
+data/train_data.csv
+data/eval_data.csv
+data/synthetic_dataset.csv
+data/labels.json
+
+# Si el dataset real (que usas de fuente) es MUY GRANDE:
+# data/real_dataset.csv
+
+# Resultados de la inferencia (se regeneran al ejecutar el script)
+inference_results.json
+
+# ==========================================================
+# 4. CONFIGURACIONES LOCALES DEL SISTEMA OPERATIVO
+# ==========================================================
+.DS_Store # macOS
+Thumbs.db # Windows
