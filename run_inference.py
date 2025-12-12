@@ -37,12 +37,7 @@ textos_de_prueba = [
 # ============================================================================
 
 if __name__ == "__main__":
-    print("\n" + "="*70)
-    print("🔮 INFERENCIA CON MODELO ENTRENADO")
-    print("="*70)
-    
     # Cargar el modelo previamente entrenado
-    print(f"\n📦 Cargando modelo desde {MODEL_PATH}...")
     try:
         classifier = DocumentClassifier(model_path=MODEL_PATH)
         print("✅ Modelo cargado exitosamente")
@@ -53,15 +48,12 @@ if __name__ == "__main__":
         exit(1)
     
     # Ejecutar inferencia
-    print(f"\n🧪 Clasificando {len(textos_de_prueba)} textos...")
     resultados = classifier.infer(textos_de_prueba)
     
     # Guardar resultados en JSON
     print(f"\n💾 Guardando resultados en {RESULTS_JSON_PATH}...")
     with open(RESULTS_JSON_PATH, 'w', encoding='utf-8') as f:
         json.dump(resultados, f, ensure_ascii=False, indent=4)
-    
-    print("✅ Resultados guardados exitosamente")
     
     # Mostrar resumen
     print("\n" + "="*70)
@@ -72,7 +64,3 @@ if __name__ == "__main__":
         print(f"\n{i}. Texto: {resultado['texto'][:50]}...")
         print(f"   → Tipo: {pred['tipo_documento']}")
         print(f"   → Confianza: {pred['probabilidad']*100:.2f}%")
-    
-    print("\n" + "="*70)
-    print("✨ PROCESO COMPLETADO")
-    print("="*70 + "\n")

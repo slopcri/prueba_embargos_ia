@@ -39,16 +39,21 @@ LABELS_JSON_PATH = "data/labels.json"      # Etiquetas de clasificación
 # 2. DETECCIÓN Y CONFIGURACIÓN DE DISPOSITIVO (GPU/CPU)
 # ============================================================================
 
-# Detectar si hay GPU disponible (CUDA) o usar CPU
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-print(f"\n{'='*70}")
-print(f"🖥️  DISPOSITIVO DETECTADO: {device.type.upper()}")
-if device.type == "cuda":
-    print(f"🚀 GPU: {torch.cuda.get_device_name(0)}")
-    print(f"💾 Memoria GPU disponible: {torch.cuda.get_device_properties(0).total_memory / 1e9:.2f} GB")
-else:
-    print(f"⚠️  No se detectó GPU. El entrenamiento será más lento en CPU.")
-print(f"{'='*70}\n")
+def detect_device():
+    # Verificar disponibilidad de CUDA/GPU
+    if torch.cuda.is_available():
+        device = torch.device("cuda")
+        num_gpus = torch.cuda.device_count()
+        
+        # Limpiar memoria GPU antes de empezar
+        torch.cuda.empty_cache()
+    else:
+        device = torch.device("cpu")
+        print(f"⚠️  NO SE DETECTÓ GPU - Usando CPU")
+    return device
+
+# Detectar y configurar el dispositivo
+device = detect_device()
 
 # ============================================================================
 # 3. CARGA DINÁMICA DE ETIQUETAS
@@ -91,8 +96,6 @@ class DocumentClassifier:
         Args:
             model_path: Ruta a un modelo ya entrenado. Si es None, carga el modelo base.
         """
-        print("\n📦 Cargando tokenizador y modelo...")
-        
         # El tokenizador convierte texto en números (tokens) que el modelo entiende
         self.tokenizer = AutoTokenizer.from_pretrained(
             MODEL_NAME if model_path is None else model_path
@@ -108,8 +111,6 @@ class DocumentClassifier:
         
         # 🚀 MOVER EL MODELO A GPU SI ESTÁ DISPONIBLE
         self.model.to(device)
-        print(f"✅ Modelo cargado y movido a {device.type.upper()}")
-        
         # Guardar referencia al dispositivo
         self.device = device
 
@@ -176,31 +177,21 @@ class DocumentClassifier:
         Returns:
             Diccionario con métricas de evaluación final
         """
-        print("\n" + "="*70)
-        print("🎯 INICIANDO FINE-TUNING DEL MODELO")
-        print("="*70)
-        
         # ----------------------------------------------------------------
         # PASO 1: Cargar datos desde archivos CSV
         # ----------------------------------------------------------------
-        print("\n📂 Cargando datos de entrenamiento y evaluación...")
         train_df = pd.read_csv(train_df_path)
         eval_df = pd.read_csv(eval_df_path)
-        print(f"   ✓ Datos de entrenamiento: {len(train_df)} muestras")
-        print(f"   ✓ Datos de evaluación: {len(eval_df)} muestras")
-
         # ----------------------------------------------------------------
         # PASO 2: Mapear etiquetas de texto a IDs numéricos
         # ----------------------------------------------------------------
         # Ejemplo: "Embargo" -> 0, "Desembargo" -> 1, etc.
-        print("\n🔢 Convirtiendo etiquetas de texto a IDs numéricos...")
         train_df['label'] = train_df['label'].map(LABEL_TO_ID)
         eval_df['label'] = eval_df['label'].map(LABEL_TO_ID)
 
         # ----------------------------------------------------------------
         # PASO 3: Convertir DataFrames a formato Dataset de Hugging Face
         # ----------------------------------------------------------------
-        print("\n🔄 Convirtiendo a formato Dataset...")
         train_dataset = Dataset.from_pandas(train_df)
         eval_dataset = Dataset.from_pandas(eval_df)
 
@@ -208,19 +199,32 @@ class DocumentClassifier:
         # PASO 4: Tokenizar los textos
         # ----------------------------------------------------------------
         # Convertir texto a tokens numéricos que el modelo puede procesar
-        print("\n🔤 Tokenizando textos...")
         tokenized_train = train_dataset.map(self._tokenize_function, batched=True)
         tokenized_eval = eval_dataset.map(self._tokenize_function, batched=True)
         
         # ----------------------------------------------------------------
         # PASO 5: Configurar parámetros de entrenamiento
         # ----------------------------------------------------------------
-        print("\n⚙️  Configurando parámetros de entrenamiento...")
+        # Ajustar parámetros según el dispositivo disponible
+        if torch.cuda.is_available():
+            # Configuración optimizada para GPU
+            batch_size = 16          # Batch size mayor para GPU
+            gradient_accumulation = 2  # Acumular gradientes para simular batch más grande
+            use_fp16 = True          # Precisión mixta para mayor velocidad
+            num_workers = 4          # Más workers para carga de datos en paralelo
+        else:
+            # Configuración conservadora para CPU
+            batch_size = 4           # Batch size menor para CPU
+            gradient_accumulation = 1  # Sin acumulación de gradientes
+            use_fp16 = False         # CPU no soporta fp16
+            num_workers = 0          # Sin paralelización en CPU
+        
         training_args = TrainingArguments(
             output_dir=OUTPUT_DIR,                    # Directorio para guardar checkpoints
             num_train_epochs=4,                       # Número de épocas (pasadas completas por los datos)
-            per_device_train_batch_size=8,            # Tamaño de lote para entrenamiento
-            per_device_eval_batch_size=8,             # Tamaño de lote para evaluación
+            per_device_train_batch_size=batch_size,   # Tamaño de lote para entrenamiento (dinámico)
+            per_device_eval_batch_size=batch_size,    # Tamaño de lote para evaluación (dinámico)
+            gradient_accumulation_steps=gradient_accumulation,  # Acumulación de gradientes
             warmup_steps=100,                         # Pasos de calentamiento para learning rate
             weight_decay=0.01,                        # Regularización L2
             logging_dir='./logs',                     # Directorio para logs de TensorBoard
@@ -231,16 +235,18 @@ class DocumentClassifier:
             metric_for_best_model='f1',               # Métrica para determinar el mejor modelo
             learning_rate=2e-5,                       # Tasa de aprendizaje
             seed=42,                                  # Semilla para reproducibilidad
-            # 🚀 CONFIGURACIÓN PARA GPU
-            fp16=torch.cuda.is_available(),           # Usar precisión mixta (float16) si hay GPU
+            # CONFIGURACIÓN OPTIMIZADA PARA GPU
+            fp16=use_fp16,                            # Usar precisión mixta (float16) si hay GPU
             dataloader_pin_memory=False,              # Desactivar pin_memory para evitar warnings
+            dataloader_num_workers=num_workers,       # Workers para carga de datos en paralelo
+            # Optimizaciones adicionales
+            gradient_checkpointing=False,             # Activar si hay problemas de memoria
+            optim="adamw_torch",                      # Optimizador AdamW de PyTorch
         )
 
         # ----------------------------------------------------------------
         # PASO 6: Inicializar el Trainer
         # ----------------------------------------------------------------
-        # El Trainer maneja todo el proceso de entrenamiento automáticamente
-        print("\n🏋️  Inicializando Trainer...")
         trainer = Trainer(
             model=self.model,                         # Modelo a entrenar
             args=training_args,                       # Argumentos de entrenamiento
@@ -253,14 +259,10 @@ class DocumentClassifier:
         # ----------------------------------------------------------------
         # PASO 7: Entrenar el modelo
         # ----------------------------------------------------------------
-        print("\n🚀 INICIANDO ENTRENAMIENTO...")
-        print("="*70)
-        trainer.train()
-
+        trainer.train()       
         # ----------------------------------------------------------------
         # PASO 8: Evaluación final
         # ----------------------------------------------------------------
-        print("\n📊 Evaluando modelo entrenado...")
         eval_results = trainer.evaluate()
         
         print("\n" + "="*70)
@@ -268,16 +270,13 @@ class DocumentClassifier:
         print("="*70)
         for metric, value in eval_results.items():
             print(f"   {metric}: {value:.4f}")
-        print("="*70)
+        
         
         # ----------------------------------------------------------------
         # PASO 9: Guardar el modelo entrenado
         # ----------------------------------------------------------------
-        print(f"\n💾 Guardando modelo entrenado en {OUTPUT_DIR}...")
         self.model.save_pretrained(OUTPUT_DIR)
         self.tokenizer.save_pretrained(OUTPUT_DIR)
-        print("✅ Modelo guardado exitosamente")
-        
         return eval_results
 
     def infer(self, texts):
@@ -289,15 +288,10 @@ class DocumentClassifier:
             
         Returns:
             Lista de diccionarios con predicciones y probabilidades
-        """
-        print("\n" + "="*70)
-        print("🔮 INICIANDO INFERENCIA")
-        print("="*70)
-        
+        """        
         # ----------------------------------------------------------------
         # PASO 1: Tokenizar los textos de entrada
         # ----------------------------------------------------------------
-        print(f"\n🔤 Tokenizando {len(texts)} textos...")
         inputs = self.tokenizer(
             texts, 
             return_tensors="pt",      # Retornar tensores de PyTorch
@@ -316,7 +310,7 @@ class DocumentClassifier:
         # ----------------------------------------------------------------
         # PASO 3: Ejecutar el modelo (sin calcular gradientes)
         # ----------------------------------------------------------------
-        print(f"🧠 Ejecutando modelo en {self.device.type.upper()}...")
+        print_gpu_memory_usage()
         self.model.eval()  # Poner modelo en modo evaluación
         with torch.no_grad():  # Desactivar cálculo de gradientes (más rápido)
             outputs = self.model(**inputs)
@@ -347,12 +341,6 @@ class DocumentClassifier:
                 }
             }
             results.append(result)
-            
-            # Mostrar resultado en consola
-            print(f"\n   📄 Texto: {text[:60]}...")
-            print(f"   ✅ Predicción: {predicted_label} ({max_probability*100:.2f}%)")
-        
-        print("\n" + "="*70)
         return results
 
 
@@ -361,10 +349,6 @@ class DocumentClassifier:
 # ============================================================================
 
 if __name__ == "__main__":
-    print("\n" + "="*70)
-    print("🤖 CLASIFICADOR DE DOCUMENTOS LEGALES - BERT")
-    print("="*70)
-    
     # ----------------------------------------------------------------
     # FASE 1: Entrenar el modelo
     # ----------------------------------------------------------------
@@ -374,9 +358,6 @@ if __name__ == "__main__":
     # ----------------------------------------------------------------
     # FASE 2: Probar el modelo con textos de ejemplo
     # ----------------------------------------------------------------
-    print("\n" + "="*70)
-    print("🧪 PROBANDO MODELO CON TEXTOS DE EJEMPLO")
-    print("="*70)
     
     # Textos de prueba para inferencia
     new_texts_for_inference = [
@@ -396,8 +377,3 @@ if __name__ == "__main__":
     print(f"\n💾 Guardando resultados en {RESULTS_JSON_PATH}...")
     with open(RESULTS_JSON_PATH, 'w', encoding='utf-8') as f:
         json.dump(inference_results, f, ensure_ascii=False, indent=4)
-    
-    print(f"✅ Resultados guardados exitosamente")
-    print("\n" + "="*70)
-    print("✨ PROCESO COMPLETADO")
-    print("="*70 + "\n")

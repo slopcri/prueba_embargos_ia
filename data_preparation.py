@@ -89,7 +89,6 @@ def generate_synthetic_data():
             texts.append(text)
             labels.append(category)
     
-    print(f"   ✓ Generadas {len(texts)} muestras sintéticas")
     return pd.DataFrame({'text': texts, 'label': labels})
 
 
@@ -107,11 +106,6 @@ def prepare_dataset(df, source_name):
     Returns:
         Lista de etiquetas únicas encontradas en el dataset
     """
-    print(f"\n{'='*70}")
-    print(f"📊 Dataset cargado: {source_name}")
-    print(f"{'='*70}")
-    print(f"   Total de muestras: {len(df)}")
-    
     # ----------------------------------------------------------------
     # PASO 1: Normalizar nombres de columnas
     # ----------------------------------------------------------------
@@ -122,8 +116,6 @@ def prepare_dataset(df, source_name):
     # PASO 2: División estratificada
     # ----------------------------------------------------------------
     # Dividir en 80% entrenamiento y 20% evaluación
-    # stratify=df['label'] asegura que cada clase mantenga su proporción
-    print("\n🔀 Dividiendo dataset (80% entrenamiento, 20% evaluación)...")
     train_df, eval_df = train_test_split(
         df, 
         test_size=0.2,              # 20% para evaluación
@@ -134,12 +126,8 @@ def prepare_dataset(df, source_name):
     # ----------------------------------------------------------------
     # PASO 3: Guardar archivos CSV
     # ----------------------------------------------------------------
-    print(f"\n💾 Guardando archivos...")
     train_df.to_csv(TRAIN_DATA_PATH, index=False)
     eval_df.to_csv(EVAL_DATA_PATH, index=False)
-    print(f"   ✓ Entrenamiento: {TRAIN_DATA_PATH} ({len(train_df)} muestras)")
-    print(f"   ✓ Evaluación: {EVAL_DATA_PATH} ({len(eval_df)} muestras)")
-    
     # ----------------------------------------------------------------
     # PASO 4: Mostrar distribución de etiquetas
     # ----------------------------------------------------------------
@@ -155,17 +143,10 @@ def prepare_dataset(df, source_name):
 # ============================================================================
 
 if __name__ == "__main__":
-    print("\n" + "="*70)
-    print("🗂️  PREPARACIÓN DE DATOS - CLASIFICADOR DE DOCUMENTOS")
-    print("="*70)
-    
     # ----------------------------------------------------------------
     # OPCIÓN 1: Intentar cargar dataset real
     # ----------------------------------------------------------------
     if os.path.exists(REAL_DATA_PATH):
-        print(f"\n✅ Archivo real '{REAL_DATA_PATH}' encontrado.")
-        print("📂 Cargando datos reales...")
-        
         try:
             # Intentar cargar el archivo CSV real
             df = pd.read_csv(REAL_DATA_PATH)
@@ -192,9 +173,6 @@ if __name__ == "__main__":
     # OPCIÓN 2: Generar dataset sintético
     # ----------------------------------------------------------------
     else:
-        print(f"\n⚠️  Archivo real '{REAL_DATA_PATH}' NO encontrado.")
-        print("🔧 Generando datos sintéticos...")
-        
         df = generate_synthetic_data()
         df.to_csv(SYNTHETIC_DATA_PATH, index=False)
         final_labels = prepare_dataset(df, "Sintético")
@@ -204,12 +182,8 @@ if __name__ == "__main__":
     # ----------------------------------------------------------------
     # Guardar las etiquetas para que el clasificador las pueda leer
     # Esto asegura que ambos scripts usen exactamente las mismas etiquetas
-    print(f"\n💾 Guardando etiquetas en data/labels.json...")
     with open("data/labels.json", 'w', encoding='utf-8') as f:
         json.dump(final_labels, f, ensure_ascii=False, indent=2)
-    
-    print(f"   ✓ Etiquetas guardadas: {final_labels}")
-    
     # ----------------------------------------------------------------
     # Resumen final
     # ----------------------------------------------------------------
@@ -220,5 +194,3 @@ if __name__ == "__main__":
     print(f"   • {TRAIN_DATA_PATH}")
     print(f"   • {EVAL_DATA_PATH}")
     print(f"   • data/labels.json")
-    print(f"\n🎯 Siguiente paso: Ejecutar document_classifier.py para entrenar el modelo")
-    print("="*70 + "\n")
